@@ -532,10 +532,11 @@ async function submitOrder(){
   finally{ orderBusy = false; $('#oGo').disabled = false; }
 }
 
-const ST_CLASS = {'受付':'st-ukeduke','承認待ち':'st-machi','承認済み':'st-ok','却下':'','止め（二重）':'','送信中':'st-sending','発注済み':'st-ok','完了':'st-done','失敗':'st-bad'};
-const ST_BORDER = {'承認待ち':'o-machi','失敗':'o-bad','発注済み':'o-ok','承認済み':'o-ok'};
-// 完了にできるのは 発注済み（業者が「承った」と返していないもの）と 失敗 だけ（サーバーも同じ条件）
-function canDone(o){ return o['状態']==='失敗' || (o['状態']==='発注済み' && o['返事の分類']!=='承った'); }
+const ST_CLASS = {'受付':'st-ukeduke','承認待ち':'st-machi','承認済み':'st-ok','却下':'','止め（二重）':'','送信中':'st-sending','送り不明':'st-bad','発注済み':'st-ok','完了':'st-done','失敗':'st-bad'};
+const ST_BORDER = {'承認待ち':'o-machi','失敗':'o-bad','送り不明':'o-bad','発注済み':'o-ok','承認済み':'o-ok'};
+// 完了にできるのは 発注済み（業者が「承った」と返していないもの）・失敗・送り不明 だけ（サーバーも同じ条件）
+// 送り不明は、業者の画面（またはLINE）で確かめて「送れていた＝完了」か「送れていなかった＝失敗」を選ぶ
+function canDone(o){ return o['状態']==='失敗' || o['状態']==='送り不明' || (o['状態']==='発注済み' && o['返事の分類']!=='承った'); }
 function orderCard(o){
   const v = vendorOf(o['業者']);
   return `<div class="card ord ${ST_BORDER[o['状態']]||''}" data-oid="${esc(o.id)}">
@@ -546,7 +547,9 @@ function orderCard(o){
       <span>${esc(o['受付'])}</span><span>${esc(o['押した人'])}</span>${o['業者注文番号']?`<span>注文番号 ${esc(o['業者注文番号'])}</span>`:''}</div>
     ${o['返事']?`<div class="memo">業者の返事：${esc(o['返事'])}${o['返事の分類']?`（${esc(o['返事の分類'])}）`:''}</div>`:''}
     ${o['メモ']?`<div class="memo">${esc(o['メモ'])}</div>`:''}
-    ${canDone(o)?`<div class="acts"><button class="btn small main" data-done="${esc(o.id)}">✅ 完了にする</button></div>`:''}
+    ${o['状態']==='送り不明'?`<div class="memo">送れたか分かりません。業者の画面（またはLINE）で確かめてください。押し直さないでください</div>
+      <div class="acts"><button class="btn small main" data-done="${esc(o.id)}">✅ 送れていた（完了にする）</button><button class="btn small" data-notsent="${esc(o.id)}">送れていなかった</button></div>`
+      :canDone(o)?`<div class="acts"><button class="btn small main" data-done="${esc(o.id)}">✅ 完了にする</button></div>`:''}
   </div>`;
 }
 function renderOrders(){
@@ -624,6 +627,9 @@ document.addEventListener('click', e => {
   const dn = e.target.closest('[data-done]');
   if(dn){ if(dn.disabled) return; dn.disabled = true; busy('完了にしています…');
     api('markDone',{id:dn.dataset.done, by:NAME, memo:''}).then(loadOrders).then(()=>toast('完了にしました')).catch(err=>{ dn.disabled=false; toast(err.message); }); return; }
+  const ns = e.target.closest('[data-notsent]');
+  if(ns){ if(ns.disabled) return; ns.disabled = true; busy('失敗にしています…');
+    api('markDone',{id:ns.dataset.notsent, by:NAME, memo:'送れていなかった', to:'失敗'}).then(loadOrders).then(()=>toast('「送れていなかった」にしました')).catch(err=>{ ns.disabled=false; toast(err.message); }); return; }
   const c = e.target.closest('[data-copy]');
   if(c){ try{ navigator.clipboard.writeText(c.dataset.copy).then(()=>toast('注文文を写しました。トークに貼り付けて数量を入れてください')); }catch(err){} return; }
   const t = e.target.closest('[data-edit],[data-take],[data-close],[data-vedit],#addVendor'); if(!t) return;
